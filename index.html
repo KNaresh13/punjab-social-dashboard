@@ -1,1 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Punjab Assembly Social Media Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #f8fafc; }
+    .tab-btn.active { border-bottom: 3px solid #2563eb; color: #1d4ed8; font-weight: 600; }
+    .card { background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); border: 1px solid #e2e8f0; }
+  </style>
+</head>
+<body class="text-slate-800">
 
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg md:text-xl font-bold tracking-tight">Punjab Assembly Social Media Analytics</h1>
+        <p class="text-xs text-slate-300" id="status-bar">Loading live CSV datasets from repository...</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="window-badge" class="hidden md:inline-block text-xs bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-full text-amber-300"></span>
+        <button onclick="loadAllData(true)" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+          <span>↻ Refresh Data</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- Cascading Filter Bar -->
+    <section class="card p-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">1. Assembly Constituency</label>
+          <select id="filter-ac" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">2. Candidate / Party</label>
+          <select id="filter-candidate" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">3. Platform</label>
+          <select id="filter-platform" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white">
+            <option value="ALL">All Platforms</option>
+            <option value="Facebook">Facebook</option>
+            <option value="Instagram">Instagram</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">4. Format</label>
+          <select id="filter-format" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">5. From Date</label>
+          <input type="date" id="filter-start" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">6. To Date</label>
+          <input type="date" id="filter-end" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white" />
+        </div>
+      </div>
+      <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div id="common-window-note">Detecting overlapping comparison window...</div>
+        <div class="flex gap-2">
+          <button onclick="setCommonWindow()" class="text-blue-600 hover:underline font-medium">Use Common Overlapping Window</button>
+          <span>•</span>
+          <button onclick="resetFilters()" class="text-slate-600 hover:underline font-medium">Reset All Filters</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="flex overflow-x-auto border-b border-slate-200 bg-white rounded-t-xl px-2">
+      <button class="tab-btn active px-4 py-3 text-sm whitespace-nowrap" data-tab="overview">1. Overview & KPIs</button>
+      <button class="tab-btn px-4 py-3 text-sm whitespace-nowrap" data-tab="comparison">2. Head-to-Head Comparison</button>
+      <button class="tab-btn px-4 py-3 text-sm whitespace-nowrap" data-tab="cadence">3. Posting Cadence & Timing</button>
+      <button class="tab-btn px-4 py-3 text-sm whitespace-nowrap" data-tab="themes">4. Campaign Themes</button>
+      <button class="tab-btn px-4 py-3 text-sm whitespace-nowrap" data-tab="top-posts">5. Top Performing Posts</button>
+      <button class="tab-btn px-4 py-3 text-sm whitespace-nowrap" data-tab="quality">6. Data Quality & Audit Log</button>
+    </nav>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div id="tab-overview" class="tab-panel space-y-5">
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3" id="kpi-grid"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Candidate Share of Voice (Total Posts)</h3>
+          <canvas id="chart-overview-posts" height="220"></canvas>
+        </div>
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Total Interactions (Likes + Comments + Shares)</h3>
+          <canvas id="chart-overview-interactions" height="220"></canvas>
+        </div>
+      </div>
+
+      <div class="card p-4 overflow-x-auto">
+        <h3 class="font-bold text-sm text-slate-700 mb-3">Candidate Summary Breakdown (Sample-Size Verified)</h3>
+        <table class="w-full text-left border-collapse text-xs md:text-sm" id="summary-table"></table>
+      </div>
+    </div>
+
+    <!-- TAB 2: COMPARISON -->
+    <div id="tab-comparison" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Post Volume by Platform (Facebook vs. Instagram)</h3>
+          <canvas id="chart-comp-volume" height="240"></canvas>
+        </div>
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Median Engagement Rate % by Platform</h3>
+          <canvas id="chart-comp-er" height="240"></canvas>
+        </div>
+      </div>
+      <div class="card p-4 overflow-x-auto">
+        <h3 class="font-bold text-sm text-slate-700 mb-3">Side-by-Side Platform Metrics (N/A Preserved, Not Zero-Filled)</h3>
+        <table class="w-full text-left border-collapse text-xs md:text-sm" id="comp-table"></table>
+      </div>
+    </div>
+
+    <!-- TAB 3: CADENCE -->
+    <div id="tab-cadence" class="tab-panel hidden space-y-5">
+      <div class="card p-4">
+        <h3 class="font-bold text-sm text-slate-700 mb-3">Weekly Posting Trend</h3>
+        <canvas id="chart-weekly" height="110"></canvas>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Day of Week Distribution</h3>
+          <canvas id="chart-dow" height="230"></canvas>
+        </div>
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Time of Day (Hour)</h3>
+          <canvas id="chart-hour" height="230"></canvas>
+        </div>
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Content Format Mix</h3>
+          <canvas id="chart-format" height="230"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: THEMES -->
+    <div id="tab-themes" class="tab-panel hidden space-y-5">
+      <div class="bg-amber-50 border border-amber-200 text-amber-800 text-xs px-4 py-2.5 rounded-lg">
+        <strong>Methodology Note:</strong> Categories below are generated via automated keyword matching on <code>Topic_or_Caption</code>.
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="card p-4">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Narrative Theme Distribution by Candidate</h3>
+          <canvas id="chart-themes" height="250"></canvas>
+        </div>
+        <div class="card p-4 overflow-x-auto">
+          <h3 class="font-bold text-sm text-slate-700 mb-3">Theme Counts & Share (%)</h3>
+          <table class="w-full text-left border-collapse text-xs md:text-sm" id="themes-table"></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: TOP POSTS -->
+    <div id="tab-top-posts" class="tab-panel hidden space-y-4">
+      <div class="card p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h3 class="font-bold text-sm text-slate-700">Top 15 Performing Posts in Current Filter</h3>
+          <div class="flex items-center gap-2 text-xs">
+            <label class="font-semibold text-slate-600">Rank By:</label>
+            <select id="top-sort" class="border border-slate-300 rounded px-2 py-1 bg-white">
+              <option value="interactions">Total Interactions (Likes+Comments+Shares)</option>
+              <option value="likes">Likes</option>
+              <option value="views">Views</option>
+              <option value="comments">Comments</option>
+              <option value="er">Engagement Rate %</option>
+            </select>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs" id="top-posts-table"></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 6: DATA QUALITY -->
+    <div id="tab-quality" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3" id="quality-kpis"></div>
+      <div class="card p-4 overflow-x-auto">
+        <h3 class="font-bold text-sm text-slate-700 mb-3">Source File Ingestion & Audit Report</h3>
+        <table class="w-full text-left border-collapse text-xs md:text-sm" id="audit-files-table"></table>
+      </div>
+      <div class="card p-4 overflow-x-auto">
+        <h3 class="font-bold text-sm text-slate-700 mb-3">Flagged Anomalies (Missing URLs, ER Mismatches, Potential Duplicates)</h3>
+        <table class="w-full text-left border-collapse text-xs" id="audit-flags-table"></table>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // CONFIGURATION: Add new constituency CSV files here as you expand!
+    // =========================================================================
+    const DATA_SOURCES = [
+      { file: 'DeepinderDhillonAdv-2026-08-25-To-2026-12-03-Fresh.csv', candidate: 'Deepinder Singh Dhillon', party: 'INC', ac: 'Dera Bassi', platformHint: 'Facebook', color: '#2563eb' },
+      { file: 'Dhillon-Deepindersingh-IG-2026-08-25-To-2026-12-03-Fresh.csv', candidate: 'Deepinder Singh Dhillon', party: 'INC', ac: 'Dera Bassi', platformHint: 'Instagram', color: '#2563eb' },
+      { file: 'NKSharma-FB-2026-08-25-To-2026-12-03-Fresh.csv', candidate: 'NK Sharma', party: 'SAD', ac: 'Dera Bassi', platformHint: 'Facebook', color: '#f59e0b' },
+      { file: 'NKSharma-IG-2026-08-25-To-2026-12-03-Fresh.csv', candidate: 'NK Sharma', party: 'SAD', ac: 'Dera Bassi', platformHint: 'Instagram', color: '#f59e0b' },
+      { file: 'SunnyAhluwalia-FB-2026-08-25-To-2026-12-04-Fresh.csv', candidate: 'Dr. Sunny Singh Ahluwalia', party: 'AAP', ac: 'Dera Bassi', platformHint: 'Facebook', color: '#0d9488' },
+      { file: 'SunnyAhluwalia-IG-2026-08-25-To-2026-12-03-Fresh.csv', candidate: 'Dr. Sunny Singh Ahluwalia', party: 'AAP', ac: 'Dera Bassi', platformHint: 'Instagram', color: '#0d9488' }
+    ];
+
+    const THEMES_RULES = [
+      { name: 'Rallies & Yatras', keywords: ['yatra', 'rally', 'roadshow', 'jawani', 'justice', 'march', 'gathering', 'protest', 'dharna', 'campaign'] },
+      { name: 'Village & Ward Outreach', keywords: ['village', 'ward', 'pind', 'door', 'meeting', 'residents', 'colony', 'mohalla', 'visit', 'sarpanch', 'panchayat'] },
+      { name: 'Civic & Infrastructure', keywords: ['sewerage', 'road', 'water', 'clinic', 'hospital', 'school', 'inaugurat', 'project', 'crore', 'development', 'electricity', 'bridge', 'grant'] },
+      { name: 'Religious & Community', keywords: ['guru', 'gurdwara', 'mandir', 'temple', 'prakash', 'purab', 'wedding', 'bhog', 'memorial', 'langar', 'festival', 'diwali', 'nagar kirtan', 'church', 'mosque'] },
+      { name: 'Opposition Critique & Media', keywords: ['press', 'interview', 'media', 'govt', 'government', 'oppos', 'scam', 'fail', 'statement', 'debate', 'live', 'news', 'alleg'] }
+    ];
+
+    let ALL_POSTS = [];
+    let AUDIT_LOGS = { files: [], flags: [], exactDupesRemoved: 0 };
+    let CHARTS = {};
+    let COMMON_WINDOW = { start: '', end: '' };
+
+    // Helpers
+    function parseNum(val) {
+      if (val === null || val === undefined) return null;
+      const s = String(val).trim();
+      if (!s || s.toUpperCase() === 'N/A' || s.toUpperCase() === 'NA' || s === '-') return null;
+      const cleaned = s.replace(/,/g, '').replace(/%/g, '');
+      const n = Number(cleaned);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function extractUrl(text) {
+      if (!text) return '';
+      const m = String(text).match(/https?:\/\/[^\s"'<>]+/i);
+      return m ? m[0].replace(/[.,;)]+$/, '') : '';
+    }
+
+    function classifyTheme(caption) {
+      const c = (caption || '').toLowerCase();
+      for (const rule of THEMES_RULES) {
+        if (rule.keywords.some(k => c.includes(k))) return rule.name;
+      }
+      return 'Other / General';
+    }
+
+    function median(arr) {
+      if (!arr.length) return null;
+      const s = [...arr].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 !== 0 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    }
+
+    function fmtInt(n) {
+      return n === null || n === undefined ? 'N/A' : Math.round(n).toLocaleString('en-IN');
+    }
+
+    function fmtPct(n) {
+      return n === null || n === undefined ? 'N/A' : n.toFixed(2) + '%';
+    }
+
+    // Fetch & Parse CSVs
+    async function loadAllData(forceBust = false) {
+      document.getElementById('status-bar').textContent = 'Fetching & auditing CSV files...';
+      ALL_POSTS = [];
+      AUDIT_LOGS = { files: [], flags: [], exactDupesRemoved: 0 };
+      const seenUrls = new Set();
+
+      for (const src of DATA_SOURCES) {
+        const url = forceBust ? `${src.file}?t=${Date.now()}` : src.file;
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const csvText = await resp.text();
+          const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+
+          let fileRows = 0, fileKept = 0, minD = '9999-99-99', maxD = '0000-00-00';
+          let missingLikes = 0, missingViews = 0;
+
+          parsed.data.forEach((row, idx) => {
+            fileRows++;
+            const platform = (row.Platform || src.platformHint || '').trim();
+            const postDate = (row.Post_Date || '').trim();
+            const postTime = (row.Post_Time || '').trim();
+            const format = (row.Format || 'Unknown').trim();
+            const caption = (row.Topic_or_Caption || '').trim();
+            const authorType = (row.Author_Type || '').trim();
+            const notes = (row.Source_or_Notes || '').trim();
+
+            const likes = parseNum(row.Likes);
+            const comments = parseNum(row.Comments);
+            const shares = parseNum(row.Shares);
+            const views = parseNum(row.Views);
+            const followers = parseNum(row.Follower_Base_Used);
+            const er = parseNum(row.Engagement_Rate_Pct);
+
+            if (likes === null) missingLikes++;
+            if (views === null) missingViews++;
+
+            if (postDate && postDate < minD) minD = postDate;
+            if (postDate && postDate > maxD) maxD = postDate;
+
+            const postUrl = extractUrl(notes);
+            if (postUrl) {
+              const key = `${platform.toLowerCase()}|${postUrl}`;
+              if (seenUrls.has(key)) {
+                AUDIT_LOGS.exactDupesRemoved++;
+                return;
+              }
+              seenUrls.add(key);
+            } else {
+              AUDIT_LOGS.flags.push({
+                file: src.file, row: idx + 2, candidate: src.candidate,
+                type: 'Missing Post URL', detail: caption.slice(0, 70) || 'No caption'
+              });
+            }
+
+            // Verify Engagement Rate
+            if (er !== null && likes !== null && comments !== null && followers && followers > 0) {
+              const calcEr = ((likes + comments) / followers) * 100;
+              if (Math.abs(calcEr - er) > 0.15) {
+                AUDIT_LOGS.flags.push({
+                  file: src.file, row: idx + 2, candidate: src.candidate,
+                  type: 'ER Mismatch', detail: `Reported ${er.toFixed(2)}% vs Calc ${calcEr.toFixed(2)}%`
+                });
+              }
+            }
+
+            const interactions = (likes !== null || comments !== null || shares !== null)
+              ? (likes || 0) + (comments || 0) + (shares || 0)
+              : null;
+
+            ALL_POSTS.push({
+              candidate: src.candidate,
+              party: src.party,
+              label: `${src.candidate} (${src.party})`,
+              color: src.color,
+              ac: src.ac,
+              sourceFile: src.file,
+              platform,
+              postDate,
+              postTime,
+              format,
+              caption,
+              authorType,
+              likes,
+              comments,
+              shares,
+              views,
+              followers,
+              er,
+              interactions,
+              postUrl,
+              theme: classifyTheme(caption)
+            });
+            fileKept++;
+          });
+
+          AUDIT_LOGS.files.push({
+            file: src.file, candidate: src.candidate, party: src.party, platform: src.platformHint,
+            status: 'Loaded', rawRows: fileRows, keptRows: fileKept,
+            dateRange: minD <= maxD ? `${minD} to ${maxD}` : 'N/A',
+            missingLikes, missingViews
+          });
+        } catch (err) {
+          AUDIT_LOGS.files.push({
+            file: src.file, candidate: src.candidate, party: src.party, platform: src.platformHint,
+            status: `Error: ${err.message}`, rawRows: 0, keptRows: 0, dateRange: '-', missingLikes: 0, missingViews: 0
+          });
+        }
+      }
+
+      const nowStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('status-bar').textContent =
+        `Synced ${ALL_POSTS.length.toLocaleString()} verified posts across ${DATA_SOURCES.length} files • Last refresh: ${nowStr}`;
+
+      initFilters();
+      renderAll();
+    }
+
+    // Filters & Common Window
+    function initFilters() {
+      const acSelect = document.getElementById('filter-ac');
+      const acs = [...new Set(ALL_POSTS.map(p => p.ac))];
+      acSelect.innerHTML = acs.map(a => `<option value="${a}">${a}</option>`).join('');
+
+      updateCascadingDropdowns();
+
+      const dates = ALL_POSTS.map(p => p.postDate).filter(Boolean).sort();
+      if (dates.length) {
+        document.getElementById('filter-start').value = dates[0];
+        document.getElementById('filter-end').value = dates[dates.length - 1];
+      }
+      computeCommonWindow();
+    }
+
+    function updateCascadingDropdowns() {
+      const ac = document.getElementById('filter-ac').value;
+      const subset = ALL_POSTS.filter(p => p.ac === ac);
+
+      const candSelect = document.getElementById('filter-candidate');
+      const prevCand = candSelect.value;
+      const cands = [...new Set(subset.map(p => p.label))];
+      candSelect.innerHTML = `<option value="ALL">All Candidates (${cands.length})</option>` +
+        cands.map(c => `<option value="${c}">${c}</option>`).join('');
+      if (cands.includes(prevCand)) candSelect.value = prevCand;
+
+      const fmtSelect = document.getElementById('filter-format');
+      const prevFmt = fmtSelect.value;
+      const fmts = [...new Set(subset.map(p => p.format))].sort();
+      fmtSelect.innerHTML = `<option value="ALL">All Formats</option>` +
+        fmts.map(f => `<option value="${f}">${f}</option>`).join('');
+      if (fmts.includes(prevFmt)) fmtSelect.value = prevFmt;
+    }
+
+    function computeCommonWindow() {
+      const ac = document.getElementById('filter-ac').value;
+      const subset = ALL_POSTS.filter(p => p.ac === ac && p.postDate);
+      const byCand = {};
+      subset.forEach(p => {
+        if (!byCand[p.label]) byCand[p.label] = { min: p.postDate, max: p.postDate };
+        if (p.postDate < byCand[p.label].min) byCand[p.label].min = p.postDate;
+        if (p.postDate > byCand[p.label].max) byCand[p.label].max = p.postDate;
+      });
+      const ranges = Object.values(byCand);
+      if (ranges.length) {
+        const commonStart = ranges.map(r => r.min).sort().pop();
+        const commonEnd = ranges.map(r => r.max).sort()[0];
+        COMMON_WINDOW = { start: commonStart, end: commonEnd };
+        const note = `Common overlapping window for all candidates: ${commonStart} to ${commonEnd}`;
+        document.getElementById('common-window-note').textContent = note;
+        const badge = document.getElementById('window-badge');
+        badge.textContent = `Overlap: ${commonStart} → ${commonEnd}`;
+        badge.classList.remove('hidden');
+      }
+    }
+
+    function setCommonWindow() {
+      if (COMMON_WINDOW.start && COMMON_WINDOW.end) {
+        document.getElementById('filter-start').value = COMMON_WINDOW.start;
+        document.getElementById('filter-end').value = COMMON_WINDOW.end;
+        renderAll();
+      }
+    }
+
+    function resetFilters() {
+      document.getElementById('filter-candidate').value = 'ALL';
+      document.getElementById('filter-platform').value = 'ALL';
+      document.getElementById('filter-format').value = 'ALL';
+      const dates = ALL_POSTS.map(p => p.postDate).filter(Boolean).sort();
+      if (dates.length) {
+        document.getElementById('filter-start').value = dates[0];
+        document.getElementById('filter-end').value = dates[dates.length - 1];
+      }
+      renderAll();
+    }
+
+    function getFilteredPosts() {
+      const ac = document.getElementById('filter-ac').value;
+      const cand = document.getElementById('filter-candidate').value;
+      const plat = document.getElementById('filter-platform').value;
+      const fmt = document.getElementById('filter-format').value;
+      const sDate = document.getElementById('filter-start').value;
+      const eDate = document.getElementById('filter-end').value;
+
+      return ALL_POSTS.filter(p => {
+        if (ac && p.ac !== ac) return false;
+        if (cand !== 'ALL' && p.label !== cand) return false;
+        if (plat !== 'ALL' && p.platform.toLowerCase() !== plat.toLowerCase()) return false;
+        if (fmt !== 'ALL' && p.format !== fmt) return false;
+        if (sDate && p.postDate && p.postDate < sDate) return false;
+        if (eDate && p.postDate && p.postDate > eDate) return false;
+        return true;
+      });
+    }
+
+    function drawChart(id, config) {
+      if (CHARTS[id]) CHARTS[id].destroy();
+      const ctx = document.getElementById(id).getContext('2d');
+      CHARTS[id] = new Chart(ctx, config);
+    }
+
+    // Master Render
+    function renderAll() {
+      const rows = getFilteredPosts();
+      renderOverview(rows);
+      renderComparison(rows);
+      renderCadence(rows);
+      renderThemes(rows);
+      renderTopPosts(rows);
+      renderQuality();
+    }
+
+    function renderOverview(rows) {
+      const validLikes = rows.map(r => r.likes).filter(v => v !== null);
+      const validComments = rows.map(r => r.comments).filter(v => v !== null);
+      const validShares = rows.map(r => r.shares).filter(v => v !== null);
+      const validViews = rows.map(r => r.views).filter(v => v !== null);
+      const validInter = rows.map(r => r.interactions).filter(v => v !== null);
+      const validEr = rows.map(r => r.er).filter(v => v !== null);
+
+      const sum = arr => arr.reduce((a, b) => a + b, 0);
+      const kpis = [
+        { title: 'Total Posts', val: fmtInt(rows.length), sub: `Deduplicated records` },
+        { title: 'Total Likes', val: fmtInt(sum(validLikes)), sub: `n = ${validLikes.length} posts` },
+        { title: 'Total Comments', val: fmtInt(sum(validComments)), sub: `n = ${validComments.length} posts` },
+        { title: 'Total Shares', val: fmtInt(sum(validShares)), sub: `n = ${validShares.length} posts` },
+        { title: 'Total Views', val: fmtInt(sum(validViews)), sub: `n = ${validViews.length} posts` },
+        { title: 'Median Eng. Rate', val: fmtPct(median(validEr)), sub: `Avg: ${validInter.length ? fmtInt(sum(validInter)/validInter.length) : 'N/A'} int/post` }
+      ];
+
+      document.getElementById('kpi-grid').innerHTML = kpis.map(k => `
+        <div class="card p-3.5">
+          <div class="text-xs font-medium text-slate-500">${k.title}</div>
+          <div class="text-xl font-bold text-slate-900 mt-1">${k.val}</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${k.sub}</div>
+        </div>
+      `).join('');
+
+      const cands = [...new Set(rows.map(r => r.label))];
+      const colors = cands.map(c => rows.find(r => r.label === c)?.color || '#64748b');
+
+      drawChart('chart-overview-posts', {
+        type: 'bar',
+        data: {
+          labels: cands,
+          datasets: [{
+            label: 'Posts',
+            data: cands.map(c => rows.filter(r => r.label === c).length),
+            backgroundColor: colors,
+            borderRadius: 6
+          }]
+        },
+        options: { plugins: { legend: { display: false } } }
+      });
+
+      drawChart('chart-overview-interactions', {
+        type: 'bar',
+        data: {
+          labels: cands,
+          datasets: [{
+            label: 'Interactions',
+            data: cands.map(c => sum(rows.filter(r => r.label === c && r.interactions !== null).map(r => r.interactions))),
+            backgroundColor: colors,
+            borderRadius: 6
+          }]
+        },
+        options: { plugins: { legend: { display: false } } }
+      });
+
+      let tbl = `<thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2.5">Candidate (Party)</th><th class="p-2.5">Posts</th><th class="p-2.5">Latest Post</th>
+        <th class="p-2.5">Likes (n)</th><th class="p-2.5">Comments (n)</th><th class="p-2.5">Views (n)</th>
+        <th class="p-2.5">Median Interactions</th><th class="p-2.5">Median ER %</th>
+      </tr></thead><tbody>`;
+
+      cands.forEach(c => {
+        const sub = rows.filter(r => r.label === c);
+        const l = sub.map(r => r.likes).filter(v => v !== null);
+        const cm = sub.map(r => r.comments).filter(v => v !== null);
+        const vw = sub.map(r => r.views).filter(v => v !== null);
+        const inter = sub.map(r => r.interactions).filter(v => v !== null);
+        const er = sub.map(r => r.er).filter(v => v !== null);
+        const latest = sub.map(r => r.postDate).filter(Boolean).sort().pop() || 'N/A';
+
+        tbl += `<tr class="border-b hover:bg-slate-50">
+          <td class="p-2.5 font-semibold">${c}</td>
+          <td class="p-2.5">${sub.length}</td>
+          <td class="p-2.5 text-slate-500">${latest}</td>
+          <td class="p-2.5">${fmtInt(sum(l))} <span class="text-slate-400">(${l.length})</span></td>
+          <td class="p-2.5">${fmtInt(sum(cm))} <span class="text-slate-400">(${cm.length})</span></td>
+          <td class="p-2.5">${vw.length ? fmtInt(sum(vw)) : 'N/A'} <span class="text-slate-400">(${vw.length})</span></td>
+          <td class="p-2.5">${fmtInt(median(inter))}</td>
+          <td class="p-2.5 font-medium">${fmtPct(median(er))}</td>
+        </tr>`;
+      });
+      document.getElementById('summary-table').innerHTML = tbl + '</tbody>';
+    }
+
+    function renderComparison(rows) {
+      const cands = [...new Set(rows.map(r => r.label))];
+      const platforms = ['Facebook', 'Instagram'];
+
+      drawChart('chart-comp-volume', {
+        type: 'bar',
+        data: {
+          labels: cands,
+          datasets: [
+            { label: 'Facebook Posts', data: cands.map(c => rows.filter(r => r.label === c && r.platform === 'Facebook').length), backgroundColor: '#3b82f6', borderRadius: 4 },
+            { label: 'Instagram Posts', data: cands.map(c => rows.filter(r => r.label === c && r.platform === 'Instagram').length), backgroundColor: '#ec4899', borderRadius: 4 }
+          ]
+        }
+      });
+
+      drawChart('chart-comp-er', {
+        type: 'bar',
+        data: {
+          labels: cands,
+          datasets: [
+            { label: 'Facebook Median ER %', data: cands.map(c => median(rows.filter(r => r.label === c && r.platform === 'Facebook' && r.er !== null).map(r => r.er)) || 0), backgroundColor: '#1d4ed8', borderRadius: 4 },
+            { label: 'Instagram Median ER %', data: cands.map(c => median(rows.filter(r => r.label === c && r.platform === 'Instagram' && r.er !== null).map(r => r.er)) || 0), backgroundColor: '#be185d', borderRadius: 4 }
+          ]
+        }
+      });
+
+      let tbl = `<thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2.5">Candidate</th><th class="p-2.5">Platform</th><th class="p-2.5">Posts</th>
+        <th class="p-2.5">Avg Likes (n)</th><th class="p-2.5">Avg Comments (n)</th><th class="p-2.5">Avg Views (n)</th><th class="p-2.5">Median ER % (n)</th>
+      </tr></thead><tbody>`;
+
+      const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+      cands.forEach(c => {
+        platforms.forEach(pl => {
+          const sub = rows.filter(r => r.label === c && r.platform.toLowerCase() === pl.toLowerCase());
+          if (!sub.length) return;
+          const l = sub.map(r => r.likes).filter(v => v !== null);
+          const cm = sub.map(r => r.comments).filter(v => v !== null);
+          const vw = sub.map(r => r.views).filter(v => v !== null);
+          const er = sub.map(r => r.er).filter(v => v !== null);
+
+          tbl += `<tr class="border-b hover:bg-slate-50">
+            <td class="p-2.5 font-medium">${c}</td>
+            <td class="p-2.5">${pl}</td>
+            <td class="p-2.5">${sub.length}</td>
+            <td class="p-2.5">${fmtInt(avg(l))} <span class="text-slate-400">(${l.length})</span></td>
+            <td class="p-2.5">${fmtInt(avg(cm))} <span class="text-slate-400">(${cm.length})</span></td>
+            <td class="p-2.5">${fmtInt(avg(vw))} <span class="text-slate-400">(${vw.length})</span></td>
+            <td class="p-2.5">${fmtPct(median(er))} <span class="text-slate-400">(${er.length})</span></td>
+          </tr>`;
+        });
+      });
+      document.getElementById('comp-table').innerHTML = tbl + '</tbody>';
+    }
+
+    function renderCadence(rows) {
+      const cands = [...new Set(rows.map(r => r.label))];
+      // Group by week (Monday start)
+      const getWeek = dStr => {
+        const d = new Date(dStr + 'T00:00:00');
+        if (isNaN(d)) return null;
+        const day = d.getDay();
+        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+        const mon = new Date(d.setDate(diff));
+        return mon.toISOString().slice(0, 10);
+      };
+
+      const weeks = [...new Set(rows.map(r => getWeek(r.postDate)).filter(Boolean))].sort();
+      drawChart('chart-weekly', {
+        type: 'line',
+        data: {
+          labels: weeks,
+          datasets: cands.map(c => {
+            const sub = rows.filter(r => r.label === c);
+            const col = sub[0]?.color || '#64748b';
+            return {
+              label: c,
+              data: weeks.map(w => sub.filter(r => getWeek(r.postDate) === w).length),
+              borderColor: col,
+              backgroundColor: col,
+              tension: 0.25
+            };
+          })
+        }
+      });
+
+      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const dowCounts = new Array(7).fill(0);
+      const hourCounts = new Array(24).fill(0);
+      rows.forEach(r => {
+        if (r.postDate) {
+          const d = new Date(r.postDate + 'T00:00:00');
+          if (!isNaN(d)) dowCounts[d.getDay()]++;
+        }
+        if (r.postTime) {
+          const h = parseInt(r.postTime.split(':')[0], 10);
+          if (!isNaN(h) && h >= 0 && h < 24) hourCounts[h]++;
+        }
+      });
+
+      drawChart('chart-dow', {
+        type: 'bar',
+        data: { labels: days, datasets: [{ label: 'Posts', data: dowCounts, backgroundColor: '#6366f1', borderRadius: 4 }] },
+        options: { plugins: { legend: { display: false } } }
+      });
+
+      drawChart('chart-hour', {
+        type: 'bar',
+        data: { labels: hourCounts.map((_, i) => `${i}:00`), datasets: [{ label: 'Posts', data: hourCounts, backgroundColor: '#0ea5e9', borderRadius: 4 }] },
+        options: { plugins: { legend: { display: false } } }
+      });
+
+      const fmts = [...new Set(rows.map(r => r.format))];
+      drawChart('chart-format', {
+        type: 'doughnut',
+        data: {
+          labels: fmts,
+          datasets: [{
+            data: fmts.map(f => rows.filter(r => r.format === f).length),
+            backgroundColor: ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b']
+          }]
+        }
+      });
+    }
+
+    function renderThemes(rows) {
+      const cands = [...new Set(rows.map(r => r.label))];
+      const themeNames = [...THEMES_RULES.map(t => t.name), 'Other / General'];
+
+      drawChart('chart-themes', {
+        type: 'bar',
+        data: {
+          labels: themeNames,
+          datasets: cands.map(c => {
+            const sub = rows.filter(r => r.label === c);
+            return {
+              label: c,
+              data: themeNames.map(t => sub.filter(r => r.theme === t).length),
+              backgroundColor: sub[0]?.color || '#64748b',
+              borderRadius: 4
+            };
+          })
+        },
+        options: { indexAxis: 'y' }
+      });
+
+      let tbl = `<thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2.5">Narrative Theme</th>${cands.map(c => `<th class="p-2.5">${c}</th>`).join('')}
+      </tr></thead><tbody>`;
+      themeNames.forEach(t => {
+        tbl += `<tr class="border-b hover:bg-slate-50"><td class="p-2.5 font-medium">${t}</td>`;
+        cands.forEach(c => {
+          const totalC = rows.filter(r => r.label === c).length;
+          const cnt = rows.filter(r => r.label === c && r.theme === t).length;
+          const pct = totalC ? ((cnt / totalC) * 100).toFixed(1) : '0.0';
+          tbl += `<td class="p-2.5">${cnt} <span class="text-slate-400">(${pct}%)</span></td>`;
+        });
+        tbl += `</tr>`;
+      });
+      document.getElementById('themes-table').innerHTML = tbl + '</tbody>';
+    }
+
+    function renderTopPosts(rows) {
+      const sortKey = document.getElementById('top-sort').value;
+      const sorted = [...rows].sort((a, b) => (b[sortKey] ?? -1) - (a[sortKey] ?? -1)).slice(0, 15);
+
+      let tbl = `<thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2">#</th><th class="p-2">Candidate</th><th class="p-2">Platform / Format</th>
+        <th class="p-2">Date</th><th class="p-2">Caption / Topic</th><th class="p-2">Likes</th>
+        <th class="p-2">Comments</th><th class="p-2">Views</th><th class="p-2">ER %</th><th class="p-2">Link</th>
+      </tr></thead><tbody>`;
+
+      sorted.forEach((p, i) => {
+        tbl += `<tr class="border-b hover:bg-slate-50">
+          <td class="p-2 font-bold text-slate-400">${i + 1}</td>
+          <td class="p-2 font-semibold whitespace-nowrap">${p.label}</td>
+          <td class="p-2 whitespace-nowrap">${p.platform} • ${p.format}</td>
+          <td class="p-2 whitespace-nowrap text-slate-500">${p.postDate || 'N/A'}</td>
+          <td class="p-2 max-w-xs truncate" title="${(p.caption || '').replace(/"/g, '&quot;')}">${p.caption || 'N/A'}</td>
+          <td class="p-2">${fmtInt(p.likes)}</td>
+          <td class="p-2">${fmtInt(p.comments)}</td>
+          <td class="p-2">${fmtInt(p.views)}</td>
+          <td class="p-2 font-medium">${fmtPct(p.er)}</td>
+          <td class="p-2">${p.postUrl ? `<a href="${p.postUrl}" target="_blank" rel="noopener" class="text-blue-600 hover:underline font-medium">View ↗</a>` : 'N/A'}</td>
+        </tr>`;
+      });
+      document.getElementById('top-posts-table').innerHTML = tbl + '</tbody>';
+    }
+
+    function renderQuality() {
+      const totalRaw = AUDIT_LOGS.files.reduce((a, b) => a + b.rawRows, 0);
+      const qKpis = [
+        { title: 'Source CSV Files', val: AUDIT_LOGS.files.length, sub: 'Configured in repository' },
+        { title: 'Raw Rows Parsed', val: fmtInt(totalRaw), sub: 'Before URL deduplication' },
+        { title: 'Exact Duplicates Removed', val: fmtInt(AUDIT_LOGS.exactDupesRemoved), sub: 'Matched by Platform + URL' },
+        { title: 'Audit Flags Logged', val: fmtInt(AUDIT_LOGS.flags.length), sub: 'Missing URLs or ER mismatches' }
+      ];
+      document.getElementById('quality-kpis').innerHTML = qKpis.map(k => `
+        <div class="card p-3.5">
+          <div class="text-xs font-medium text-slate-500">${k.title}</div>
+          <div class="text-xl font-bold text-slate-900 mt-1">${k.val}</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${k.sub}</div>
+        </div>
+      `).join('');
+
+      let fTbl = `<thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2">File Name</th><th class="p-2">Candidate</th><th class="p-2">Status</th>
+        <th class="p-2">Raw Rows</th><th class="p-2">Kept Rows</th><th class="p-2">Date Coverage</th>
+        <th class="p-2">Missing Likes</th><th class="p-2">Missing Views</th>
+      </tr></thead><tbody>`;
+      AUDIT_LOGS.files.forEach(f => {
+        fTbl += `<tr class="border-b">
+          <td class="p-2 font-mono text-xs">${f.file}</td>
+          <td class="p-2">${f.candidate} (${f.party})</td>
+          <td class="p-2"><span class="px-2 py-0.5 rounded-full text-xs ${f.status === 'Loaded' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${f.status}</span></td>
+          <td class="p-2">${f.rawRows}</td>
+          <td class="p-2 font-semibold">${f.keptRows}</td>
+          <td class="p-2 text-slate-500">${f.dateRange}</td>
+          <td class="p-2">${f.missingLikes}</td>
+          <td class="p-2">${f.missingViews}</td>
+        </tr>`;
+      });
+      document.getElementById('audit-files-table').innerHTML = fTbl + '</tbody>';
+
+      let flagTbl = `<thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2">File</th><th class="p-2">Row</th><th class="p-2">Candidate</th><th class="p-2">Flag Type</th><th class="p-2">Details</th>
+      </tr></thead><tbody>`;
+      AUDIT_LOGS.flags.slice(0, 100).forEach(fl => {
+        flagTbl += `<tr class="border-b">
+          <td class="p-2 font-mono">${fl.file}</td>
+          <td class="p-2">${fl.row}</td>
+          <td class="p-2">${fl.candidate}</td>
+          <td class="p-2 font-semibold text-amber-700">${fl.type}</td>
+          <td class="p-2 text-slate-600">${fl.detail}</td>
+        </tr>`;
+      });
+      document.getElementById('audit-flags-table').innerHTML = flagTbl + '</tbody>';
+    }
+
+    // Event Listeners
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+      });
+    });
+
+    document.getElementById('filter-ac').addEventListener('change', () => {
+      updateCascadingDropdowns();
+      computeCommonWindow();
+      renderAll();
+    });
+    ['filter-candidate', 'filter-platform', 'filter-format', 'filter-start', 'filter-end'].forEach(id => {
+      document.getElementById(id).addEventListener('change', renderAll);
+    });
+    document.getElementById('top-sort').addEventListener('change', () => renderTopPosts(getFilteredPosts()));
+
+    // Boot
+    loadAllData();
+  </script>
+</body>
+</html>
